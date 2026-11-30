@@ -42,6 +42,60 @@ class LcdLayoutTests(unittest.TestCase):
         window["LEADERBOARD_GRID"].Widget.winfo_pixels.return_value = 0
         return window
 
+    def test_empty_state_replaces_grid_and_restores_it_when_players_arrive(self):
+        window = self.make_window()
+        with patch.object(gui, "fetch_logo_bytes", return_value=b"logo") as fetch_logo:
+            gui.update_empty_leaderboard(window, True, "event.png")
+        fetch_logo.assert_called_once_with("event.png", (360, 260))
+        window["EMPTY_LEADERBOARD_LOGO"].update.assert_called_with(data=b"logo", visible=True)
+        window["EMPTY_LEADERBOARD_MESSAGE"].update.assert_called_with("No players found yet", visible=True)
+        window["EMPTY_LEADERBOARD"].update.assert_called_with(visible=True)
+        window["LEADERBOARD_GRID"].update.assert_called_with(visible=False)
+        window["EMPTY_LEADERBOARD_LOGO"].expand.assert_called_once_with(expand_x=True, expand_row=False)
+        window["EMPTY_LEADERBOARD_MESSAGE"].expand.assert_called_once_with(expand_x=True, expand_row=False)
+        window["EMPTY_LEADERBOARD_LOGO"].ParentRowFrame.pack.assert_called_once_with(
+            before=window["EMPTY_LEADERBOARD_MESSAGE"].ParentRowFrame, fill="x",
+        )
+
+        gui.update_empty_leaderboard(window, False)
+        window["EMPTY_LEADERBOARD_LOGO"].update.assert_called_with(data=None, visible=False)
+        window["EMPTY_LEADERBOARD"].update.assert_called_with(visible=False)
+        window["LEADERBOARD_GRID"].update.assert_called_with(visible=True)
+
+    def test_empty_state_without_logo_still_shows_message(self):
+        window = self.make_window()
+        with patch.object(gui, "fetch_logo_bytes", return_value=None):
+            gui.update_empty_leaderboard(window, True)
+        window["EMPTY_LEADERBOARD_LOGO"].update.assert_called_with(data=None, visible=False)
+        window["EMPTY_LEADERBOARD_MESSAGE"].update.assert_called_with("No players found yet", visible=True)
+        window["EMPTY_LEADERBOARD"].update.assert_called_with(visible=True)
+        window["EMPTY_LEADERBOARD_LOGO"].expand.assert_not_called()
+        window["EMPTY_LEADERBOARD_LOGO"].ParentRowFrame.pack_forget.assert_called_once_with()
+
+    def test_empty_state_layout_centers_logo_and_message_in_available_space(self):
+        toolkit = MagicMock()
+        with patch.object(gui, "Sg", toolkit), patch.object(gui, "MAX_GRID_ROWS", 1):
+            gui.build_main_layout()
+        empty_column = next(
+            call for call in toolkit.Column.call_args_list
+            if call.kwargs.get("key") == "EMPTY_LEADERBOARD"
+        )
+        self.assertTrue(empty_column.kwargs["expand_x"])
+        self.assertTrue(empty_column.kwargs["expand_y"])
+        rows = empty_column.args[0]
+        self.assertEqual(rows[0], [toolkit.VPush.return_value])
+        self.assertEqual(rows[-1], [toolkit.VPush.return_value])
+        self.assertEqual(rows[1], [toolkit.Image.return_value])
+        self.assertEqual(toolkit.VPush.call_count, 2)
+        grid_column = next(
+            call for call in toolkit.Column.call_args_list
+            if call.kwargs.get("key") == "LEADERBOARD_GRID"
+        )
+        self.assertFalse(grid_column.kwargs["visible"])
+        for call in toolkit.Text.call_args_list:
+            if call.kwargs.get("key", "").startswith(("HEADER_", "CELL_")):
+                self.assertFalse(call.kwargs["visible"])
+
     def test_internal_cell_padding_must_fit_without_clipping(self):
         window = self.make_window()
         viewport = window["LEADERBOARD_GRID"].Widget

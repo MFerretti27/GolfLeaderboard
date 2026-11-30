@@ -202,11 +202,23 @@ def update_empty_leaderboard(
     if visible:
         fallback_path = str(Path(__file__).resolve().parent / "images" / "pga_logo.png")
         for candidate in (logo_path, fallback_path):
-            logo_bytes = fetch_logo_bytes(candidate, (180, 130))
+            logo_bytes = fetch_logo_bytes(candidate, (360, 260))
             if logo_bytes:
                 break
     window["EMPTY_LEADERBOARD_LOGO"].update(data=logo_bytes, visible=bool(logo_bytes))
     window["EMPTY_LEADERBOARD_MESSAGE"].update(message, visible=visible)
+    window["EMPTY_LEADERBOARD"].update(visible=visible)
+    window["LEADERBOARD_GRID"].update(visible=not visible)
+    # Visibility updates repack Tk rows; restore their full-width alignment.
+    if logo_bytes:
+        window["EMPTY_LEADERBOARD_LOGO"].ParentRowFrame.pack(
+            before=window["EMPTY_LEADERBOARD_MESSAGE"].ParentRowFrame, fill="x",
+        )
+        window["EMPTY_LEADERBOARD_LOGO"].expand(expand_x=True, expand_row=False)
+    elif visible:
+        window["EMPTY_LEADERBOARD_LOGO"].ParentRowFrame.pack_forget()
+    if visible:
+        window["EMPTY_LEADERBOARD_MESSAGE"].expand(expand_x=True, expand_row=False)
 
 
 def get_column_width(column_index: int) -> int:
@@ -364,6 +376,7 @@ def build_grid_layout() -> list[list[Any]]:
                 background_color=ROW_BG_HEADER,
                 expand_x=column_index == 1,
                 expand_y=True,
+                visible=False,
             )
         )
 
@@ -385,6 +398,7 @@ def build_grid_layout() -> list[list[Any]]:
                     background_color=ROW_BG_EVEN if row_index % 2 == 0 else ROW_BG_ODD,
                     expand_x=column_index == 1,
                     expand_y=True,
+                    visible=False,
                 )
             )
         rows.append(row)
@@ -439,19 +453,32 @@ def build_main_layout() -> list[list[Any]]:
             Sg.Frame(
                 "Leaderboard",
                 [
-                    [Sg.Push(), Sg.Image(key="EMPTY_LEADERBOARD_LOGO", visible=False), Sg.Push()],
-                    [
-                        Sg.Text(
-                            "No players found yet",
-                            key="EMPTY_LEADERBOARD_MESSAGE",
-                            font=FONT_INFO_BOLD,
-                            text_color=TEXT_COLOR_PRIMARY,
-                            justification="center",
-                            expand_x=True,
-                            visible=False,
-                        )
-                    ],
-                    [Sg.Column(build_grid_layout(), key="LEADERBOARD_GRID", expand_x=True, expand_y=True, pad=(0, 0))],
+                    [Sg.Column(
+                        [
+                            [Sg.VPush()],
+                            [Sg.Image(key="EMPTY_LEADERBOARD_LOGO", visible=False)],
+                            [Sg.Text(
+                                "No players found yet",
+                                key="EMPTY_LEADERBOARD_MESSAGE",
+                                font=FONT_INFO_BOLD,
+                                text_color=TEXT_COLOR_PRIMARY,
+                                justification="center",
+                                size=(None, 1),
+                                expand_x=True,
+                                visible=False,
+                            )],
+                            [Sg.VPush()],
+                        ],
+                        key="EMPTY_LEADERBOARD",
+                        expand_x=True,
+                        expand_y=True,
+                        visible=False,
+                        pad=(0, 0),
+                    )],
+                    [Sg.Column(
+                        build_grid_layout(), key="LEADERBOARD_GRID",
+                        expand_x=True, expand_y=True, visible=False, pad=(0, 0),
+                    )],
                 ],
                 expand_x=True,
                 expand_y=True,
@@ -575,7 +602,7 @@ def run_gui(
         current_width = window.TKroot.winfo_width()
         active_column_count = min(
             len(headers), displayed_column_limit, get_visible_column_count(headers, current_width)
-        )
+        ) if rows else 0
         if active_column_count > 1:
             PLAYER_NAME_COLUMN_WIDTH = get_player_name_column_width(active_column_count, current_width)
         else:

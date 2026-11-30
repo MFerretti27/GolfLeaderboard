@@ -60,6 +60,58 @@ class LcdStartupResizeTests(unittest.TestCase):
             ):
                 self.check_resize(initial_width)
 
+    def test_empty_headers_stay_hidden_on_resize_and_return_with_players(self):
+        for orientation in ("horizontal", "vertical"):
+            with self.subTest(orientation=orientation), patch.dict(gui.__dict__, gui.__dict__.copy()):
+                window = self.make_window()
+                window.TKroot.winfo_width.return_value = 600
+                toolkit = MagicMock(WIN_CLOSED="CLOSED", TIMEOUT_EVENT="TIMEOUT")
+                toolkit.Window.return_value = window
+                metadata, headers, rows = self.presentation(live=False)
+                snapshots = []
+
+                def capture_and_resize(*, timeout):
+                    snapshots.append((
+                        window["HEADER_0"].update.call_args.kwargs["visible"],
+                        window["LEADERBOARD_GRID"].update.call_args.kwargs["visible"],
+                        window["EMPTY_LEADERBOARD"].update.call_args.kwargs["visible"],
+                    ))
+                    callback = window.TKroot.bind.call_args.args[1]
+                    callback(SimpleNamespace(widget=window.TKroot, width=600, height=900 + len(snapshots)))
+                    window.TKroot.after.call_args.args[1]()
+                    self.assertEqual(
+                        window["HEADER_0"].update.call_args.kwargs["visible"],
+                        snapshots[-1][0],
+                    )
+                    if not snapshots[-1][0]:
+                        for col in range(gui.MAX_GRID_COLUMNS):
+                            window[f"HEADER_{col}"].update.assert_called_with("", visible=False)
+                        window["TOURNAMENT_LOGO"].update.assert_called_with(visible=False)
+                    return (toolkit.TIMEOUT_EVENT if len(snapshots) < 4 else toolkit.WIN_CLOSED), {}
+
+                window.read.side_effect = capture_and_resize
+                with (
+                    patch.dict(sys.modules, FreeSimpleGUI=toolkit),
+                    patch.object(gui, "get_preferred_events", return_value=[{}]),
+                    patch.object(gui, "select_display_event", side_effect=[{}, {}, {}, None]),
+                    patch.object(gui, "build_main_layout", return_value=[]),
+                    patch("tkinter.font.Font") as font,
+                    patch.object(gui, "get_tournament_presentation_data", side_effect=[
+                        (metadata, headers, []), (metadata, headers, rows), (metadata, headers, []),
+                    ]),
+                    patch.object(gui, "fetch_logo_bytes", return_value=b"logo"),
+                    patch.object(gui, "fit_lcd_content_width"),
+                    patch.object(gui, "get_grid_row_capacity", return_value=3),
+                    patch.object(gui, "fit_visible_grid_rows", side_effect=lambda window, columns, count: count),
+                ):
+                    font.return_value.measure.return_value = 8
+                    gui.run_gui(size=(600, 900), orientation=orientation)
+                self.assertEqual(snapshots, [
+                    (False, False, True), (True, True, False),
+                    (False, False, True), (False, False, True),
+                ])
+                window["EMPTY_LEADERBOARD_MESSAGE"].update.assert_called_with("No tournaments found", visible=True)
+
     def check_resize(self, initial_width):
         window = self.make_window()
         width = initial_width
